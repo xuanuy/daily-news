@@ -1,0 +1,48 @@
+name: Gold Watch VN
+
+on:
+  schedule:
+    - cron: '30 2 * * *'   # 09:30 Vietnam time
+    - cron: '30 8 * * *'   # 15:30 Vietnam time
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Always send the report to Telegram'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gold-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check prices and alert
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="--force"
+          fi
+          python3 gold-watch/gold_watch.py $ARGS
+
+      - name: Save state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add gold-watch/state.json gold-watch/history.csv
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Gold watch $(TZ=Asia/Ho_Chi_Minh date +%Y%m%d-%H%M)"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && break
+            sleep 5
+          done
